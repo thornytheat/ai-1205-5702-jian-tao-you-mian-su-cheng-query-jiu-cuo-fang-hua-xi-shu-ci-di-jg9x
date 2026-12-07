@@ -28,6 +28,9 @@ ROUTE_CATALOG: list[dict[str, str]] = [
     {"method": "GET", "path": "/api/v1/ceramic/rollout/status", "summary": "Inspect baseline and canary lexicon editions"},
     {"method": "POST", "path": "/api/v1/ceramic/rollout/transition", "summary": "Update canary pct or rollback with optimistic lock"},
     {"method": "POST", "path": "/api/v1/ceramic/pipeline/resolve", "summary": "Run full 7-module foreman query resolution"},
+    {"method": "POST", "path": "/api/v1/ceramic/inquiry/receipt", "summary": "Issue purchasable wet-zone inquiry receipt"},
+    {"method": "POST", "path": "/api/v1/ceramic/inquiry/rules/register", "summary": "Register (late-arriving) wet-zone rule record"},
+    {"method": "POST", "path": "/api/v1/ceramic/inquiry/re-review", "summary": "Re-review inquiry under current rule records"},
     {"method": "GET", "path": "/api/v1/ceramic/audit/verify", "summary": "Verify SHA-256 audit ledger and count conservation"},
     {"method": "GET", "path": "/api/v1/ceramic/audit/entries", "summary": "List hash-chained audit ledger entries"},
 ]
@@ -195,6 +198,29 @@ class CeramicHttpHandler(BaseHTTPRequestHandler):
                     zone_hint=body.get("zone_hint"),
                     eval_date=str(body.get("eval_date", "2026-12-05")),
                     record_audit=bool(body.get("record_audit", True)),
+                )
+                self._send_json(HTTPStatus.OK, res)
+            elif path == "/api/v1/ceramic/inquiry/receipt":
+                res = self.pipeline.issue_inquiry_receipt(
+                    raw_query=str(body.get("raw_query", "")),
+                    inquiry_id=str(body.get("inquiry_id", "INQ-API")),
+                    foreman_id=str(body.get("foreman_id", "FM-API")),
+                    zone_hint=body.get("zone_hint"),
+                    inquiry_date=str(body.get("inquiry_date", "2026-12-07")),
+                    slot_limit=int(body.get("slot_limit", 3)),
+                    knowledge_at=body.get("knowledge_at"),
+                    record_audit=bool(body.get("record_audit", True)),
+                )
+                self._send_json(HTTPStatus.OK, res)
+            elif path == "/api/v1/ceramic/inquiry/rules/register":
+                record = body.get("record") if isinstance(body.get("record"), dict) else body
+                res = self.pipeline.register_inquiry_rule_record(record)
+                self._send_json(HTTPStatus.OK, res)
+            elif path == "/api/v1/ceramic/inquiry/re-review":
+                res = self.pipeline.re_review_inquiry(
+                    inquiry_id=str(body["inquiry_id"]),
+                    supplementary_evidence=body.get("supplementary_evidence"),
+                    knowledge_at=body.get("knowledge_at"),
                 )
                 self._send_json(HTTPStatus.OK, res)
             else:

@@ -31,6 +31,15 @@ def build_parser() -> argparse.ArgumentParser:
     q_cmd.add_argument("--zone", default=None, help="Optional installation zone hint.")
     q_cmd.add_argument("--date", default="2026-12-05", help="Evaluation date YYYY-MM-DD.")
 
+    rc_cmd = sub.add_parser("receipt", help="Issue a purchasable wet-zone inquiry receipt (询单回执).")
+    rc_cmd.add_argument("--text", required=True, help="Raw foreman inquiry text.")
+    rc_cmd.add_argument("--inquiry-id", default="INQ-CLI-01", help="Inquiry identifier.")
+    rc_cmd.add_argument("--foreman-id", default="FM-CLI-01", help="Foreman routing key.")
+    rc_cmd.add_argument("--zone", default=None, help="Optional installation zone hint.")
+    rc_cmd.add_argument("--date", default="2026-12-07", help="Inquiry date YYYY-MM-DD.")
+    rc_cmd.add_argument("--slots", type=int, default=3, help="Recommendation slot limit.")
+    rc_cmd.add_argument("--knowledge-at", default=None, help="Rule knowledge cutoff YYYY-MM-DD.")
+
     r_cmd = sub.add_parser("rollout", help="Inspect or update canary lexicon edition rollout.")
     r_cmd.add_argument("--edition-id", default="ed-2026-12-canary", help="Target edition ID.")
     r_cmd.add_argument("--canary-pct", type=int, default=None, help="New canary traffic percentage [0..100].")
@@ -69,6 +78,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             foreman_id=args.foreman_id,
             zone_hint=args.zone,
             eval_date=args.date,
+        )
+    elif args.command == "receipt":
+        output = pipeline.issue_inquiry_receipt(
+            raw_query=args.text,
+            inquiry_id=args.inquiry_id,
+            foreman_id=args.foreman_id,
+            zone_hint=args.zone,
+            inquiry_date=args.date,
+            slot_limit=args.slots,
+            knowledge_at=args.knowledge_at,
         )
     elif args.command == "rollout":
         if args.rollback_to:

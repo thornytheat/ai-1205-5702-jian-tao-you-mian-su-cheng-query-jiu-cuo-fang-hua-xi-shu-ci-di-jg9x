@@ -1,0 +1,71 @@
+{
+  "rule_records": [
+    {
+      "record_id": "WZ-SHOWER-2026",
+      "zone": "SHOWER_FLOOR",
+      "min_din_grade": "R11",
+      "min_barefoot": "B",
+      "max_absorption_pct": 0.5,
+      "effective_from": "2026-01-01",
+      "effective_to": "2027-01-01",
+      "registered_at": "2025-12-18",
+      "priority": 100
+    },
+    {
+      "record_id": "WZ-KITCHEN-2026",
+      "zone": "KITCHEN_WET",
+      "min_din_grade": "R11",
+      "min_barefoot": "NONE",
+      "max_absorption_pct": 3.0,
+      "effective_from": "2026-01-01",
+      "effective_to": "2027-01-01",
+      "registered_at": "2025-12-18",
+      "priority": 90
+    },
+    {
+      "record_id": "WZ-POOL-2026",
+      "zone": "POOL_DECK",
+      "min_din_grade": "R12",
+      "min_barefoot": "C",
+      "max_absorption_pct": 0.5,
+      "effective_from": "2026-01-01",
+      "effective_to": "2027-01-01",
+      "registered_at": "2025-12-18",
+      "priority": 110
+    },
+    {
+      "record_id": "WZ-COMM-KITCHEN-2026",
+      "zone": "COMMERCIAL_KITCHEN",
+      "min_din_grade": "R12",
+      "min_barefoot": "NONE",
+      "max_absorption_pct": 3.0,
+      "effective_from": "2026-01-01",
+      "effective_to": "2027-01-01",
+      "registered_at": "2025-12-18",
+      "priority": 105
+    },
+    {
+      "record_id": "WZ-BALCONY-2026",
+      "zone": "BALCONY_OPEN",
+      "min_din_grade": "R11",
+      "min_barefoot": "NONE",
+      "max_absorption_pct": 0.5,
+      "effective_from": "2026-01-01",
+      "effective_to": "2027-01-01",
+      "registered_at": "2025-12-18",
+      "priority": 85
+    }
+  ],
+  "sku_verifications": [
+    {"sku_id": "TILE-LM-R11-01", "verified_on": "2026-05-20", "evidence_ref": "LAB-2026-0520-01"},
+    {"sku_id": "TILE-ST-R12-02", "verified_on": "2026-04-11", "evidence_ref": "LAB-2026-0411-02"},
+    {"sku_id": "TILE-MC-R10-03", "verified_on": "2026-06-02", "evidence_ref": "LAB-2026-0602-03"},
+    {"sku_id": "TILE-WD-R11-04", "verified_on": "2026-07-19", "evidence_ref": "LAB-2026-0719-04"},
+    {"sku_id": "TILE-GL-R09-05", "verified_on": "2026-03-08", "evidence_ref": "LAB-2026-0308-05"},
+    {"sku_id": "TILE-TZ-R10-06", "verified_on": "2026-08-25", "evidence_ref": "LAB-2026-0825-06"},
+    {"sku_id": "TILE-WL-R09-09", "verified_on": "2026-02-14", "evidence_ref": "LAB-2026-0214-09"},
+    {"sku_id": "TILE-ST-R11-10", "verified_on": "2026-09-30", "evidence_ref": "LAB-2026-0930-10"},
+    {"sku_id": "TILE-PL-R13-11", "verified_on": "2026-10-12", "evidence_ref": "LAB-2026-1012-11"},
+    {"sku_id": "TILE-KT-R11-12", "verified_on": "2026-11-05", "evidence_ref": "LAB-2026-1105-12"}
+  ]
+}

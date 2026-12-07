@@ -21,6 +21,13 @@
    - `RolloutPropagationReceipt(action, edition_id, version, config_hash, canary_pct, evicted_caches, audit_entry_id)`。
 7. `ceramic_audit_vault.contracts`
    - `VaultAuditEntry(seq_id, entry_id, event_type, edition_id, config_hash, query_id, verdict, payload, prev_hash, entry_hash, created_at)`。
+8. `inquiry_receipt.contracts`
+   - `WetZoneRuleRecord(record_id, zone, min_din_grade, min_barefoot, max_absorption_pct, effective_from, effective_to, registered_at, priority)`：带登记到达时间 `registered_at` 的湿区规则记录，生效窗仍为半开区间 `[effective_from, effective_to)`；记录之间允许重叠，复核时按 `(registered_at, priority, record_id)` 确定性取最新登记者。
+   - `InquiryCandidateSpec(sku_id, name, zone, din_grade, barefoot_grade, absorption_pct, iso_absorption_band, verified_on, evidence_ref, fit_score)`：`verified_on` 为去年防滑/吸水率核验日期，`fit_score` 仅在过门禁后用于槽位排序。
+   - `CandidateDisposition(sku_id, disposition, reason_code, applied_record_id, ban_order_id, violated_clauses)`，其中 `disposition ∈ {GATE_PASS, GAP_CONTINUE, GAP_AWAIT_RULE, BANNED}`。
+   - `BanLedgerEntry(ban_order_id, inquiry_id, sku_id, zone, rule_record_id, violated_clauses, status, issued_at, lifted_at, lift_evidence_ref)`，`status ∈ {ENFORCED, LIFTED}`。
+   - `InquiryReceipt(receipt_id, inquiry_id, zone, inquiry_date, knowledge_at, rule_state, applied_record_id, grandfather_record_id, slot_limit, slots, unfilled_slots, held_candidates, banned_candidates, dispositions, audit_entry_id)`，`rule_state ∈ {ACTIVE_RULE, CROSS_YEAR_GAP, NO_ZONE_RULE}`。
+   - `ReReviewReport(inquiry_id, receipt_id, previous_receipt_id, knowledge_at, late_arriving_record_ids, superseded_record, lifted_ban_order_ids, newly_enforced_ban_ids, receipt, audit_entry_id)`。
 
 ## 2. 核心数学公式与数值容限
 
@@ -57,3 +64,8 @@
 | `OOD_HIGH_FREE_ENERGY` | `porosity_fit_ranker` | `200` (`abstained=true`) | 自由能高于门限，拒绝推荐 |
 | `STALE_VERSION_CONFLICT` | `tile_lexicon_rollout` | `409` | 乐观锁 `expected_version` 与库内版本不匹配 |
 | `BROKEN_HASH_CHAIN_AT` | `ceramic_audit_vault` | `200` (`chain_valid=false`) | 审计台账记录被修改或断链 |
+| `CROSS_YEAR_RULE_GAP` / `GAP_AWAIT_NEW_RULE` | `inquiry_receipt` | `200` (回执挂起候选) | 跨年规则断档，无去年核验或核验不过旧规的砖等新规 |
+| `GAP_CONTINUE_LAST_YEAR_VERIFIED` | `inquiry_receipt` | `200` (回执续推槽位) | 断档期内去年验过且过旧规的砖可继续推荐 |
+| `BAN_ENFORCED_PENDING_EVIDENCE` / `BAN_ENFORCED_EVIDENCE_REJECTED` | `inquiry_receipt` | `200` (禁代单拦截) | 已签发禁代单不随灰度规则撤回失效，须补证复核通过 |
+| `BAN_LIFTED_SUPPLEMENTARY_EVIDENCE` | `inquiry_receipt` | `200` (解除禁代) | 补证复核通过，禁代单解除并恢复可推荐 |
+| `UNKNOWN_INQUIRY_ID` | `inquiry_receipt` | `404` | 复核请求的询单不存在 |

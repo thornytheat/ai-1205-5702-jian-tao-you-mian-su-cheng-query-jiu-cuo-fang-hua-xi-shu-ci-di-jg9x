@@ -51,6 +51,24 @@ class CeramicAuditVaultService:
             payload=payload,
         )
 
+    def record_inquiry_event(
+        self,
+        action: str,
+        inquiry_id: str,
+        payload: dict[str, Any],
+        edition_id: str = "INQUIRY_RECEIPT",
+        config_hash: str = "RULE_RECORD",
+    ) -> VaultAuditEntry:
+        """Record an inquiry receipt issuance, re-review, or rule-record registration."""
+        return self._journal.append_record(
+            event_type="INQUIRY_RECEIPT",
+            edition_id=edition_id,
+            config_hash=config_hash,
+            query_id=inquiry_id,
+            verdict=action,
+            payload=payload,
+        )
+
     def list_entries(self, limit: int = 200, event_type: str | None = None) -> list[VaultAuditEntry]:
         """List recorded audit entries in sequence order."""
         return self._journal.list_records(limit=limit, event_type=event_type)

@@ -15,8 +15,14 @@ from ceramic_tile_query.core import (
     read_json_file,
 )
 from ceramic_tile_query.glaze_dialect_parser import GlazeDialectParserService
+from ceramic_tile_query.inquiry_receipt import (
+    InquiryCandidateSpec,
+    InquiryReceiptService,
+    SupplementaryEvidence,
+)
 from ceramic_tile_query.porosity_fit_ranker import PorosityFitRankerService, PorosityQueryTarget
 from ceramic_tile_query.slip_rating_norm import SlipNormalizationInput, SlipRatingNormService
+from ceramic_tile_query.slip_rating_norm.pendulum_mapper import classify_iso_10545_3_absorption
 from ceramic_tile_query.tile_alias_lattice import AliasRule, TileAliasLatticeService
 from ceramic_tile_query.tile_lexicon_rollout import TileLexiconRolloutService
 from ceramic_tile_query.wetzone_ban_guard import WetZoneBanGuardService, WetZoneCandidateSpec, WetZonePolicy
@@ -57,10 +63,17 @@ class CeramicQueryPipeline:
             ranker_service=self.ranker_service,
             audit_service=self.audit_service,
         )
+        self.receipt_service = InquiryReceiptService(audit_service=self.audit_service)
 
         self.seed_data = self._load_seed_json("lexicon_editions_seed.json")
         self.catalog_data: list[dict[str, Any]] = self._load_seed_json("ceramic_sku_catalog.json")
         self.rollout_service.seed_from_dict(self.seed_data)
+
+        self.inquiry_seed = self._load_seed_json("inquiry_rulebook_seed.json")
+        self.receipt_service.seed_rule_records(self.inquiry_seed.get("rule_records", []))
+        self.sku_verifications: dict[str, dict[str, Any]] = {
+            str(v["sku_id"]): v for v in self.inquiry_seed.get("sku_verifications", [])
+        }
 
     def _load_seed_json(self, filename: str) -> Any:
         path = self.paths.project_root / "sample_data" / filename
@@ -200,6 +213,146 @@ class CeramicQueryPipeline:
             "porosity_ranking": rank_res.to_dict(),
             "audit_entry_id": audit_id,
         }
+
+    def issue_inquiry_receipt(
+        self,
+        raw_query: str,
+        inquiry_id: str = "INQ-ADHOC",
+        foreman_id: str = "FM-DEFAULT",
+        zone_hint: str | None = None,
+        inquiry_date: str = "2026-12-07",
+        slot_limit: int = 3,
+        knowledge_at: str | None = None,
+        record_audit: bool = True,
+    ) -> dict[str, Any]:
+        """Run the full chain and issue a purchasable wet-zone selection receipt (询单回执)."""
+        route = self.rollout_service.route_query(routing_key=f"{foreman_id}:{inquiry_id}")
+        edition = self.rollout_service.get_edition(route.selected_edition_id)
+
+        parsed = self.parser_service.parse_query(raw_query=raw_query, query_id=inquiry_id, zone_hint=zone_hint)
+        dialect_hints = tuple(tok.canonical_hint for tok in parsed.tokens if tok.category == "DIALECT_TERM")
+        profile = self.slip_service.normalize(
+            SlipNormalizationInput(
+                din_grade=parsed.extracted_din_grade,
+                barefoot_grade=parsed.extracted_barefoot_grade,
+                ptv=parsed.extracted_ptv,
+                ramp_angle=parsed.extracted_ramp_angle,
+                absorption_pct=parsed.extracted_absorption_pct,
+                absorption_band=parsed.extracted_absorption_band,
+                dialect_hints=dialect_hints,
+            )
+        )
+
+        lattice_terms = self._build_lattice_terms(parsed, profile)
+        lattice_res = self.lattice_service.decode(
+            edition_id=edition.edition_id,
+            config_hash=edition.config_hash,
+            query_terms=lattice_terms,
+            rules=edition.payload.get("alias_rules", []),
+        )
+
+        zone = parsed.inferred_zone
+        has_ceramic_signal = any(
+            tok.category in {"DIALECT_TERM", "SLIP_DIN", "SLIP_BAREFOOT", "SLIP_PTV", "SLIP_ANGLE", "ABSORPTION_EXPR", "ISO_BAND"}
+            for tok in parsed.tokens
+        )
+        rank_target = PorosityQueryTarget(
+            query_id=inquiry_id,
+            zone=zone,
+            required_din_rank=profile.din_rank,
+            required_barefoot_rank=profile.barefoot_rank,
+            target_absorption_pct=profile.absorption_pct,
+            canonical_tokens=lattice_res.best_hypothesis.canonical_tokens,
+            raw_terms=tuple(tok.normalized_text for tok in parsed.tokens),
+            has_ceramic_signal=has_ceramic_signal,
+        )
+        rank_res = self.ranker_service.rank(
+            target=rank_target,
+            edition_id=edition.edition_id,
+            config_hash=edition.config_hash,
+            catalog=self.catalog_data,
+            temperature=float(edition.payload.get("temperature", 1.48)),
+            ood_energy_threshold=float(edition.payload.get("ood_energy_threshold", -1.35)),
+            top_k=8,
+        )
+
+        sku_by_id = {str(s["sku_id"]): s for s in self.catalog_data}
+        candidates: list[InquiryCandidateSpec] = []
+        for ranked in rank_res.candidates:
+            sku = sku_by_id.get(ranked.sku_id)
+            if sku is None:
+                continue
+            verification = self.sku_verifications.get(ranked.sku_id, {})
+            absorption_pct = float(sku["water_absorption_pct"])
+            candidates.append(
+                InquiryCandidateSpec(
+                    sku_id=ranked.sku_id,
+                    name=str(sku["name"]),
+                    zone=zone,
+                    din_grade=str(sku["din_51130"]),
+                    barefoot_grade=str(sku.get("barefoot_class", "NONE")),
+                    absorption_pct=absorption_pct,
+                    iso_absorption_band=classify_iso_10545_3_absorption(absorption_pct),
+                    verified_on=verification.get("verified_on"),
+                    evidence_ref=verification.get("evidence_ref"),
+                    fit_score=ranked.calibrated_prob,
+                )
+            )
+
+        receipt = self.receipt_service.issue_receipt(
+            inquiry_id=inquiry_id,
+            zone=zone,
+            inquiry_date=inquiry_date,
+            candidates=candidates,
+            slot_limit=slot_limit,
+            knowledge_at=knowledge_at,
+            edition_id=edition.edition_id,
+            config_hash=edition.config_hash,
+            record_audit=record_audit,
+        )
+        return {
+            "inquiry_id": inquiry_id,
+            "zone": zone,
+            "inquiry_date": inquiry_date,
+            "ood_abstained": rank_res.abstained,
+            "routing": route.to_dict(),
+            "standard_equivalence_rewrite": (
+                f"{lattice_res.best_hypothesis.equivalence_expression} || {profile.equivalence_formula}"
+            ),
+            "receipt": receipt.to_dict(),
+            "porosity_ranking": rank_res.to_dict(),
+        }
+
+    def register_inquiry_rule_record(
+        self,
+        record: dict[str, Any],
+        record_audit: bool = True,
+    ) -> dict[str, Any]:
+        """Register a (possibly late-arriving) wet-zone rule record for inquiry gating."""
+        ptr = self.rollout_service.get_rollout_status()["pointer"]
+        edition = self.rollout_service.get_edition(ptr["canary_edition"])
+        return self.receipt_service.register_rule_record(
+            record,
+            edition_id=edition.edition_id,
+            config_hash=edition.config_hash,
+            record_audit=record_audit,
+        )
+
+    def re_review_inquiry(
+        self,
+        inquiry_id: str,
+        supplementary_evidence: list[dict[str, Any] | SupplementaryEvidence] | None = None,
+        knowledge_at: str | None = None,
+        record_audit: bool = True,
+    ) -> dict[str, Any]:
+        """Re-review an inquiry under currently known rule records (复核)."""
+        report = self.receipt_service.re_review(
+            inquiry_id=inquiry_id,
+            supplementary_evidence=tuple(supplementary_evidence or ()),
+            knowledge_at=knowledge_at,
+            record_audit=record_audit,
+        )
+        return report.to_dict()
 
     def run_sample_batch(self) -> dict[str, Any]:
         """Run all sample foreman queries end-to-end and export atomic runtime report."""

@@ -22,6 +22,7 @@
 | 吸水率适配与 OOD 排序 | 运行防溢出温度缩放 Softmax、ECE 温度拟合与 Helmholtz 自由能 OOD 拒识 | `POST /api/v1/ceramic/ranker/score` | `src/ceramic_tile_query/porosity_fit_ranker/absorption_scorer.py` `src/ceramic_tile_query/porosity_fit_ranker/contracts.py` `src/ceramic_tile_query/porosity_fit_ranker/service.py` | `tests/test_porosity_fit_ranker.py` |
 | 词典灰度分流与跨模块失效 | 执行确定性桶分流、乐观锁版本变更、跨模块缓存失效传播与一键回滚 | `POST /api/v1/ceramic/rollout/transition` | `src/ceramic_tile_query/tile_lexicon_rollout/canary_store.py` `src/ceramic_tile_query/tile_lexicon_rollout/contracts.py` `src/ceramic_tile_query/tile_lexicon_rollout/service.py` | `tests/test_tile_lexicon_rollout.py` |
 | 建陶审计与哈希链账本 | 记录查询裁决、禁代单与灰度事件，校验 SHA-256 哈希链与裁决数量守恒 | `GET /api/v1/ceramic/audit/verify` | `src/ceramic_tile_query/ceramic_audit_vault/vault_journal.py` `src/ceramic_tile_query/ceramic_audit_vault/contracts.py` `src/ceramic_tile_query/ceramic_audit_vault/service.py` | `tests/test_ceramic_audit_vault.py` |
+| 建陶询单回执与复核 | 签发可直接采购的湿区选砖回执，裁决跨年断档续推/等新规，按晚到新规复核，禁代单台账贯穿灰度撤回直至补证通过 | `POST /api/v1/ceramic/inquiry/receipt` `POST /api/v1/ceramic/inquiry/rules/register` `POST /api/v1/ceramic/inquiry/re-review` | `src/ceramic_tile_query/inquiry_receipt/rule_record_book.py` `src/ceramic_tile_query/inquiry_receipt/ban_ledger.py` `src/ceramic_tile_query/inquiry_receipt/contracts.py` `src/ceramic_tile_query/inquiry_receipt/service.py` | `tests/test_inquiry_receipt.py` |
 
 ## 3. 边界条件与可靠性设计
 
@@ -37,6 +38,10 @@
 | 多字节混排与偏移映射保真 | 全半角/Emoji/组合字符混排导致 Span 错位；直觉处理易导致：先做 NFKC 或按字节切片导致回切原文偏移错误 | 构建逐字符 NFKC-to-Raw 区间对齐表，确保 `raw[s:e] == slice` | `src/ceramic_tile_query/glaze_dialect_parser/dialect_scanner.py:80` | `tests/test_glaze_dialect_parser.py::TestGlazeDialectParser::test_nfkc_fullwidth_emoji_raw_offsets` |
 | 束搜索预算与合法序列约束 | 改写束搜索偏短、复读或产出非法 BIO 序列；直觉处理易导致：无长度归一化截断物理约束，或产出 `O -> I-BODY` | Wu 长度惩罚 + n-gram 复读阻断 + 严格 BIO/槽位转移掩码 | `src/ceramic_tile_query/tile_alias_lattice/rewrite_lattice.py:171` | `tests/test_tile_alias_lattice.py::TestTileAliasLattice::test_length_normalized_beam_retains_multi_slot_constraints` |
 | 版本与参数变更缓存自动失效 | 灰度升级或参数微调后下游仍复用旧缓存；直觉处理易导致：改写格网、禁代规则或温度参数仍命中陈旧内存缓存 | 变更 `(edition_id, config_hash)` 时向三个下游服务广播缓存驱逐并审计 | `src/ceramic_tile_query/tile_lexicon_rollout/service.py:56` | `tests/test_tile_lexicon_rollout.py::TestTileLexiconRollout::test_cross_module_cache_invalidation_on_canary_update` |
+| 跨年规则断档续推裁决 | 旧规跨年失效、新规未登记时工地仍需采购；直觉处理易导致：无规覆盖即全量放行或全量禁采 | 最近失效记录作为祖父标准，去年窗内核验且过旧规者续推，其余挂起等新规 | `src/ceramic_tile_query/inquiry_receipt/service.py` | `tests/test_inquiry_receipt.py::TestCrossYearRuleGap::test_gap_continue_vs_await_new_rule` |
+| 晚到新规追溯覆盖原询单日期 | 新规记录登记晚于回执签发却追溯覆盖询单日期；直觉处理易导致：复核沿用签发时旧规快照误放行 | 复核按当前知识截止重新解析规则记录，最新登记者确定性胜出并重裁全部候选 | `src/ceramic_tile_query/inquiry_receipt/rule_record_book.py` | `tests/test_inquiry_receipt.py::TestLateArrivingRuleRecord::test_late_record_supersedes_old_rule_at_re_review` |
+| 灰度撤回与复核并发下禁代单存续 | 撤回灰度规则与复核并发时禁代单被一并失效；直觉处理易导致：缓存驱逐连带解除已签发禁代单 | 禁代单台账独立于版本缓存并由锁保护，仅补证复核通过才解除拦截 | `src/ceramic_tile_query/inquiry_receipt/ban_ledger.py` | `tests/test_inquiry_receipt.py::TestBanPersistenceUnderWithdrawal::test_withdrawal_concurrent_re_review_ban_persists_until_evidence` |
+| 回执推荐名额门禁保护 | 俗称贴合度高的违规砖挤占推荐名额；直觉处理易导致：按贴合分排序直接取 Top-K 混入未过门禁砖 | 先门禁裁决再按贴合度填充槽位，未过门禁砖不得入槽，空槽留白不回填 | `src/ceramic_tile_query/inquiry_receipt/service.py` | `tests/test_inquiry_receipt.py::TestInquiryReceiptGateSlots::test_slots_reserved_for_gate_passing_tiles` |
 
 ## 4. 核心不变式与一致性约束
 
@@ -47,3 +52,4 @@
 ## 5. 运行边界与非目标范围
 
 - 当前版本基于纯 Python 3.11 标准库与本地 SQLite WAL 运行，不包含外部多机分布式共识或图像纹理特征提取。
+- 询单回执的规则记录簿与禁代单台账为进程内线程安全结构（`threading.RLock`），签发/解除/复核事件均写入哈希链审计台账；进程重启后规则记录由 `sample_data/inquiry_rulebook_seed.json` 重新播种，不提供跨进程台账回放。
